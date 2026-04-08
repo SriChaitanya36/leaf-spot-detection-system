@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Scan Leaf — SmartLeaf AI</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;800&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}"/>
+</head>
+<body>
+
+<nav class="navbar">
+  <a href="/" class="nav-brand"><span class="brand-icon">🌿</span><span>SmartLeaf <em>AI</em></span></a>
+  <div class="nav-links">
+    <a href="/">Home</a>
+    <a href="/detect" class="active">Detect</a>
+    <a href="/dashboard">Dashboard</a>
+  </div>
+  <div class="nav-right">
+    <select id="lang-select" class="lang-sel" onchange="setLang(this.value)">
+      <option value="en">🇬🇧 English</option>
+      <option value="hi">🇮🇳 हिन्दी</option>
+      <option value="te">🌿 తెలుగు</option>
+    </select>
+  </div>
+</nav>
+
+<main class="detect-main container">
+
+  <!-- Left: Upload Panel -->
+  <div class="detect-panel upload-panel">
+    <h2 class="panel-title" data-i18n="detect_title">🔬 Scan Your Leaf</h2>
+    <p class="panel-sub" data-i18n="detect_sub">Upload one or multiple leaf images, or use your camera</p>
+
+    <!-- Plant selector -->
+    <div class="form-group">
+      <label class="form-label" data-i18n="plant_label">Select Plant Type</label>
+      <div class="plant-grid" id="plant-grid">
+        {% for p in plant_types %}
+        <button class="plant-btn {% if loop.first %}selected{% endif %}"
+                data-plant="{{ p }}" onclick="selectPlant(this)">
+          <span class="plant-emoji">
+            {% if p == 'Tomato' %}🍅
+            {% elif p == 'Potato' %}🥔
+            {% elif p == 'Rice' %}🌾
+            {% elif p == 'Cotton' %}🌸
+            {% elif p == 'Mango' %}🥭
+            {% elif p == 'Wheat' %}🌿
+            {% elif p == 'Maize' %}🌽
+            {% else %}🌱{% endif %}
+          </span>
+          <span>{{ p }}</span>
+        </button>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Upload tabs -->
+    <div class="tab-bar">
+      <button class="tab-btn active" onclick="switchTab('upload',this)" data-i18n="tab_upload">📁 Upload</button>
+      <button class="tab-btn" onclick="switchTab('camera',this)" data-i18n="tab_camera">📷 Camera</button>
+    </div>
+
+    <!-- Upload zone -->
+    <div id="tab-upload" class="tab-content active">
+      <div class="drop-zone" id="drop-zone"
+           onclick="document.getElementById('file-input').click()"
+           ondragover="ev.preventDefault(); this.classList.add('drag-over')"
+           ondragleave="this.classList.remove('drag-over')"
+           ondrop="handleDrop(event)">
+        <input type="file" id="file-input" multiple accept="image/*"
+               style="display:none" onchange="handleFiles(this.files)"/>
+        <div class="dz-icon">🍃</div>
+        <p class="dz-text" data-i18n="dz_text">Drop leaf images here or click to browse</p>
+        <p class="dz-hint" data-i18n="dz_hint">PNG, JPG, WEBP · Multiple files supported</p>
+      </div>
+      <div id="preview-grid" class="preview-grid" style="display:none"></div>
+    </div>
+
+    <!-- Camera zone -->
+    <div id="tab-camera" class="tab-content">
+      <div class="camera-wrap">
+        <video id="cam-video" autoplay playsinline></video>
+        <canvas id="cam-canvas" style="display:none"></canvas>
+        <div class="cam-overlay" id="cam-idle">
+          <p data-i18n="cam_start">Click below to start camera</p>
+        </div>
+      </div>
+      <div class="cam-controls">
+        <button class="btn-secondary" onclick="startCamera()" id="btn-start-cam" data-i18n="btn_start_cam">▶ Start Camera</button>
+        <button class="btn-primary" onclick="capturePhoto()" id="btn-capture" style="display:none" data-i18n="btn_capture">📸 Capture</button>
+        <button class="btn-outline" onclick="stopCamera()" id="btn-stop-cam" style="display:none" data-i18n="btn_stop">■ Stop</button>
+      </div>
+    </div>
+
+    <!-- Analyse button -->
+    <button class="btn-primary btn-full analyse-btn" id="btn-analyse"
+            onclick="analyseImages()" disabled data-i18n="btn_analyse">
+      🔍 Analyse Leaf
+    </button>
+  </div>
+
+  <!-- Right: Results Panel -->
+  <div class="detect-panel result-panel" id="result-panel">
+
+    <!-- Loading state -->
+    <div class="loader-wrap" id="loader" style="display:none">
+      <div class="dna-loader"></div>
+      <p class="loader-text" id="loader-text" data-i18n="loader_text">Analyzing leaf health using AI...</p>
+      <div class="loader-steps" id="loader-steps">
+        <div class="ls" id="ls1">⬜ Loading AI model</div>
+        <div class="ls" id="ls2">⬜ Processing image</div>
+        <div class="ls" id="ls3">⬜ Detecting disease</div>
+        <div class="ls" id="ls4">⬜ Calculating severity</div>
+        <div class="ls" id="ls5">⬜ Generating report</div>
+      </div>
+    </div>
+
+    <!-- Empty state -->
+    <div class="empty-state" id="empty-state">
+      <div class="es-icon">🌱</div>
+      <h3 data-i18n="es_title">Ready to Analyse</h3>
+      <p data-i18n="es_sub">Upload a leaf image and click Analyse to see results here</p>
+    </div>
+
+    <!-- Results -->
+    <div id="results-container" style="display:none"></div>
+  </div>
+
+</main>
+
+<!-- Result template (filled by JS) -->
+<template id="result-tpl">
+  <div class="result-card">
+
+    <!-- Status banner -->
+    <div class="status-banner" data-status="">
+      <div class="sb-left">
+        <div class="sb-icon"></div>
+        <div>
+          <h3 class="sb-disease"></h3>
+          <p class="sb-plant"></p>
+        </div>
+      </div>
+      <div class="sb-right">
+        <div class="conf-badge"></div>
+      </div>
+    </div>
+
+    <!-- Image comparison -->
+    <div class="img-compare-wrap">
+      <div class="img-box">
+        <img class="orig-img" src="" alt="Original"/>
+        <span class="img-label" data-i18n="img_original">Original</span>
+      </div>
+      <div class="img-box">
+        <img class="anno-img" src="" alt="Annotated"/>
+        <span class="img-label" data-i18n="img_annotated">Disease Highlighted</span>
+      </div>
+    </div>
+    <div class="img-legend">
+      <span class="leg mild">● Mild (&lt;10%)</span>
+      <span class="leg moderate">● Moderate (10–25%)</span>
+      <span class="leg severe">● Severe (&gt;25%)</span>
+    </div>
+
+    <!-- Metrics row -->
+    <div class="metrics-row">
+      <div class="metric-box">
+        <div class="mb-val severity-val"></div>
+        <div class="mb-lbl" data-i18n="m_severity">Severity</div>
+      </div>
+      <div class="metric-box">
+        <div class="mb-val infect-val"></div>
+        <div class="mb-lbl" data-i18n="m_infected">Infected Area</div>
+      </div>
+      <div class="metric-box">
+        <div class="mb-val health-val"></div>
+        <div class="mb-lbl" data-i18n="m_health">Health Impact</div>
+      </div>
+    </div>
+
+    <!-- Health bar -->
+    <div class="health-bar-wrap">
+      <div class="hb-label">
+        <span data-i18n="hb_health">Plant Health</span>
+        <span class="hb-pct"></span>
+      </div>
+      <div class="hb-track"><div class="hb-fill"></div></div>
+    </div>
+
+    <!-- Disease info accordion -->
+    <div class="accordion">
+      <button class="acc-btn" onclick="toggleAcc(this)">
+        🦠 <span data-i18n="acc_causes">Causes & Symptoms</span> <span class="acc-arr">▾</span>
+      </button>
+      <div class="acc-body">
+        <div class="acc-section">
+          <h4 data-i18n="acc_causes_h">Causes</h4>
+          <ul class="info-list causes-list"></ul>
+        </div>
+        <div class="acc-section">
+          <h4 data-i18n="acc_symp_h">Symptoms</h4>
+          <ul class="info-list symptoms-list"></ul>
+        </div>
+      </div>
+
+      <button class="acc-btn" onclick="toggleAcc(this)">
+        🌿 <span data-i18n="acc_effects">Effects on Plant</span> <span class="acc-arr">▾</span>
+      </button>
+      <div class="acc-body">
+        <ul class="info-list effects-list"></ul>
+        <div class="yield-impact"></div>
+      </div>
+
+      <button class="acc-btn" onclick="toggleAcc(this)">
+        💊 <span data-i18n="acc_treatment">Treatment & Control</span> <span class="acc-arr">▾</span>
+      </button>
+      <div class="acc-body">
+        <div class="treat-grid">
+          <div class="treat-card chem">
+            <h4>🧪 <span data-i18n="treat_chem">Chemical Treatment</span></h4>
+            <p class="chem-text"></p>
+          </div>
+          <div class="treat-card org">
+            <h4>🌱 <span data-i18n="treat_org">Organic Treatment</span></h4>
+            <p class="org-text"></p>
+          </div>
+        </div>
+        <h4 style="margin-top:1rem" data-i18n="control_measures">Control Measures</h4>
+        <ul class="info-list control-list"></ul>
+      </div>
+    </div>
+
+    <!-- Actions -->
+    <div class="result-actions">
+      <a class="btn-primary pdf-btn" href="#" target="_blank" data-i18n="btn_pdf">
+        📄 Download PDF Report
+      </a>
+      <button class="btn-outline" onclick="shareResult(this)" data-i18n="btn_share">
+        🔗 Share
+      </button>
+    </div>
+
+  </div>
+</template>
+
+<script>
+// ══════════════════════════════════════════════════════════════
+// STATE
+// ══════════════════════════════════════════════════════════════
+let selectedFiles    = [];
+let selectedPlant    = "{{ plant_types[0] }}";
+let stream           = null;
+let capturedBlob     = null;
+
+// ── Plant selection ────────────────────────────────────────────
+function selectPlant(btn) {
+  document.querySelectorAll('.plant-btn').forEach(b => b.classList.remove('selected'));
+  btn.classList.add('selected');
+  selectedPlant = btn.dataset.plant;
+}
+
+// ── Tab switching ──────────────────────────────────────────────
+function switchTab(tab, btn) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('tab-' + tab).classList.add('active');
+}
+
+// ══════════════════════════════════════════════════════════════
+// FILE HANDLING
+// ══════════════════════════════════════════════════════════════
+function handleDrop(ev) {
+  ev.preventDefault();
+  document.getElementById('drop-zone').classList.remove('drag-over');
+  handleFiles(ev.dataTransfer.files);
+}
+
+function handleFiles(files) {
+  if (!files || !files.length) return;
+  selectedFiles = Array.from(files);
+  renderPreviews();
+  document.getElementById('btn-analyse').disabled = false;
+}
+
+function renderPreviews() {
+  const grid = document.getElementById('preview-grid');
+  grid.innerHTML = '';
+  grid.style.display = selectedFiles.length ? 'grid' : 'none';
+  selectedFiles.forEach((f, i) => {
+    const reader = new FileReader();
+    reader.onload = e => {
+      const div = document.createElement('div');
+      div.className = 'prev-item';
+      div.innerHTML = `
+        <img src="${e.target.result}" alt="Preview"/>
+        <button class="prev-remove" onclick="removeFile(${i})">✕</button>
+        <span class="prev-name">${f.name}</span>`;
+      grid.appendChild(div);
+    };
+    reader.readAsDataURL(f);
+  });
+}
+
+function removeFile(idx) {
+  selectedFiles.splice(idx, 1);
+  renderPreviews();
+  if (!selectedFiles.length) {
+    document.getElementById('btn-analyse').disabled = true;
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+// CAMERA
+// ══════════════════════════════════════════════════════════════
+async function startCamera() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
+    });
+    const vid = document.getElementById('cam-video');
+    vid.srcObject = stream;
+    document.getElementById('cam-idle').style.display = 'none';
+    document.getElementById('btn-start-cam').style.display = 'none';
+    document.getElementById('btn-capture').style.display = 'inline-flex';
+    document.getElementById('btn-stop-cam').style.display = 'inline-flex';
+  } catch(e) {
+    alert('Camera access denied or unavailable: ' + e.message);
+  }
+}
+
+function capturePhoto() {
+  const vid = document.getElementById('cam-video');
+  const can = document.getElementById('cam-canvas');
+  can.width  = vid.videoWidth;
+  can.height = vid.videoHeight;
+  can.getContext('2d').drawImage(vid, 0, 0);
+  can.toBlob(blob => {
+    capturedBlob  = blob;
+    const file    = new File([blob], 'camera_capture.jpg', { type: 'image/jpeg' });
+    selectedFiles = [file];
+    renderPreviews();
+    document.getElementById('btn-analyse').disabled = false;
+    // Show in upload tab
+    switchTab('upload', document.querySelector('.tab-btn'));
+  }, 'image/jpeg', 0.9);
+}
+
+function stopCamera() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  document.getElementById('cam-idle').style.display = 'flex';
+  document.getElementById('btn-start-cam').style.display = 'inline-flex';
+  document.getElementById('btn-capture').style.display = 'none';
+  document.getElementById('btn-stop-cam').style.display = 'none';
+}
+
+// ══════════════════════════════════════════════════════════════
+// ANALYSIS
+// ══════════════════════════════════════════════════════════════
+async function analyseImages() {
+  if (!selectedFiles.length) return;
+
+  const loader = document.getElementById('loader');
+  const empty  = document.getElementById('empty-state');
+  const cont   = document.getElementById('results-container');
+  const btn    = document.getElementById('btn-analyse');
+
+  btn.disabled     = true;
+  empty.style.display  = 'none';
+  cont.style.display   = 'none';
+  loader.style.display = 'flex';
+
+  // Animated steps
+  const steps = ['ls1','ls2','ls3','ls4','ls5'];
+  const labels = ['Loading AI model','Processing image','Detecting disease',
+                  'Calculating severity','Generating report'];
+  for (let i = 0; i < steps.length; i++) {
+    await delay(500 + i * 300);
+    document.getElementById(steps[i]).textContent = '✅ ' + labels[i];
+  }
+
+  const fd = new FormData();
+  selectedFiles.forEach(f => fd.append('images', f));
+  fd.append('plant_type', selectedPlant);
+  fd.append('lang', document.getElementById('lang-select')?.value || 'en');
+
+  try {
+    const res  = await fetch('/predict', { method: 'POST', body: fd });
+    const data = await res.json();
+    loader.style.display = 'none';
+
+    if (!data.success) {
+      alert('Error: ' + (data.error || 'Unknown error'));
+      btn.disabled = false;
+      empty.style.display = 'flex';
+      return;
+    }
+
+    const allResults = data.multiple ? data.results : [data.result];
+    cont.innerHTML = '';
+    allResults.forEach(r => cont.appendChild(buildResultCard(r)));
+    cont.style.display = 'block';
+    cont.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+    // Animate health bars
+    setTimeout(() => {
+      document.querySelectorAll('.hb-fill').forEach(el => {
+        el.style.width = el.dataset.width + '%';
+      });
+    }, 100);
+
+  } catch(e) {
+    loader.style.display = 'none';
+    alert('Network error: ' + e.message);
+  }
+  btn.disabled = false;
+}
+
+function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// ══════════════════════════════════════════════════════════════
+// RESULT CARD BUILDER
+// ══════════════════════════════════════════════════════════════
+function buildResultCard(r) {
+  const tpl  = document.getElementById('result-tpl');
+  const node = tpl.content.cloneNode(true);
+  const card = node.querySelector('.result-card');
+
+  const isHealthy = r.disease === 'Healthy';
+
+  // Banner
+  const banner = card.querySelector('.status-banner');
+  banner.dataset.status = isHealthy ? 'healthy' : r.severity.toLowerCase();
+  banner.style.setProperty('--rc', r.risk_color);
+  card.querySelector('.sb-icon').textContent = isHealthy ? '✅' : (r.severity === 'Severe' ? '🔴' : r.severity === 'Moderate' ? '🟡' : '🟠');
+  card.querySelector('.sb-disease').textContent = r.disease;
+  card.querySelector('.sb-plant').textContent   = r.plant_type + (isHealthy ? ' — No disease detected' : ' — Disease Detected');
+  card.querySelector('.conf-badge').textContent = r.confidence_pct.toFixed(1) + '% confidence';
+
+  // Images
+  card.querySelector('.orig-img').src = 'data:image/jpeg;base64,' + r.original_b64;
+  if (r.annotated_b64) {
+    card.querySelector('.anno-img').src = 'data:image/jpeg;base64,' + r.annotated_b64;
+  } else {
+    card.querySelector('.anno-img').src = 'data:image/jpeg;base64,' + r.original_b64;
+  }
+
+  // Metrics
+  const sevEl = card.querySelector('.severity-val');
+  sevEl.textContent = r.severity;
+  sevEl.style.color = r.sev_color;
+  card.querySelector('.infect-val').textContent  = r.infected_pct + '%';
+  card.querySelector('.health-val').textContent  = r.health_impact;
+  card.querySelector('.health-val').style.color  = r.risk_color;
+
+  // Health bar
+  card.querySelector('.hb-pct').textContent         = r.health_pct + '%';
+  const fill = card.querySelector('.hb-fill');
+  fill.style.background = r.risk_color;
+  fill.style.width      = '0%';
+  fill.dataset.width    = r.health_pct;
+
+  // Lists
+  fillList(card.querySelector('.causes-list'),   r.causes);
+  fillList(card.querySelector('.symptoms-list'),  r.symptoms);
+  fillList(card.querySelector('.effects-list'),   r.effects);
+  fillList(card.querySelector('.control-list'),   r.control_measures);
+  card.querySelector('.yield-impact').innerHTML =
+    `<p><strong>Yield Impact:</strong> ${r.yield_impact}</p>`;
+  card.querySelector('.chem-text').textContent = r.chemical_treatment;
+  card.querySelector('.org-text').textContent  = r.organic_treatment;
+
+  // PDF link
+  card.querySelector('.pdf-btn').href = '/report/' + r.id;
+
+  return node;
+}
+
+function fillList(ul, items) {
+  if (!ul || !items) return;
+  ul.innerHTML = items.map(i => `<li>${i}</li>`).join('');
+}
+
+function toggleAcc(btn) {
+  const body = btn.nextElementSibling;
+  const arr  = btn.querySelector('.acc-arr');
+  const open = body.style.maxHeight && body.style.maxHeight !== '0px';
+  body.style.maxHeight = open ? '0px' : body.scrollHeight + 'px';
+  arr.textContent = open ? '▾' : '▴';
+}
+
+function shareResult(btn) {
+  if (navigator.share) {
+    navigator.share({ title: 'SmartLeaf AI Result', url: window.location.href });
+  } else {
+    navigator.clipboard.writeText(window.location.href).then(() => {
+      btn.textContent = '✅ Copied!';
+      setTimeout(() => btn.textContent = '🔗 Share', 2000);
+    });
+  }
+}
+</script>
+
+<script src="{{ url_for('static', filename='js/i18n.js') }}"></script>
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>

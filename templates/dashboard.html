@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Dashboard — SmartLeaf AI</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;800&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+</head>
+<body>
+
+<nav class="navbar">
+  <a href="/" class="nav-brand"><span class="brand-icon">🌿</span><span>SmartLeaf <em>AI</em></span></a>
+  <div class="nav-links">
+    <a href="/">Home</a>
+    <a href="/detect">Detect</a>
+    <a href="/dashboard" class="active">Dashboard</a>
+  </div>
+  <div class="nav-right">
+    <select id="lang-select" class="lang-sel" onchange="setLang(this.value)">
+      <option value="en">🇬🇧 English</option>
+      <option value="hi">🇮🇳 हिन्दी</option>
+      <option value="te">🌿 తెలుగు</option>
+    </select>
+  </div>
+</nav>
+
+<main class="container dash-main">
+
+  <div class="dash-header">
+    <div>
+      <h1 class="dash-title" data-i18n="dash_title">Detection Analytics</h1>
+      <p class="dash-sub" data-i18n="dash_sub">Your plant health monitoring history</p>
+    </div>
+    <a href="/detect" class="btn-primary" data-i18n="btn_new_scan">+ New Scan</a>
+  </div>
+
+  <!-- KPI cards -->
+  {% set total     = history|length %}
+  {% set diseased  = history|selectattr('disease','ne','Healthy')|list|length %}
+  {% set severe    = history|selectattr('severity','eq','Severe')|list|length %}
+  {% set avg_conf  = (history|sum(attribute='confidence_pct') / total)|round(1) if total else 0 %}
+
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-icon">📊</div>
+      <div class="kpi-val">{{ total }}</div>
+      <div class="kpi-lbl" data-i18n="kpi_total">Total Scans</div>
+    </div>
+    <div class="kpi-card kpi-warn">
+      <div class="kpi-icon">🦠</div>
+      <div class="kpi-val">{{ diseased }}</div>
+      <div class="kpi-lbl" data-i18n="kpi_diseased">Diseased Leaves</div>
+    </div>
+    <div class="kpi-card kpi-danger">
+      <div class="kpi-icon">🔴</div>
+      <div class="kpi-val">{{ severe }}</div>
+      <div class="kpi-lbl" data-i18n="kpi_severe">Severe Cases</div>
+    </div>
+    <div class="kpi-card kpi-ok">
+      <div class="kpi-icon">🎯</div>
+      <div class="kpi-val">{{ avg_conf }}%</div>
+      <div class="kpi-lbl" data-i18n="kpi_conf">Avg. Confidence</div>
+    </div>
+  </div>
+
+  <!-- Charts row -->
+  <div class="charts-row">
+    <div class="chart-card">
+      <h3 class="chart-title" data-i18n="chart_disease">Disease Distribution</h3>
+      <div class="chart-wrap"><canvas id="diseaseChart"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <h3 class="chart-title" data-i18n="chart_severity">Severity Breakdown</h3>
+      <div class="chart-wrap"><canvas id="severityChart"></canvas></div>
+    </div>
+    <div class="chart-card chart-wide">
+      <h3 class="chart-title" data-i18n="chart_monthly">Monthly Scan Activity</h3>
+      <div class="chart-wrap"><canvas id="monthlyChart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- History table -->
+  <div class="history-card">
+    <div class="hist-header">
+      <h3 data-i18n="hist_title">Detection History</h3>
+      <div class="hist-controls">
+        <input type="text" id="search-box" class="search-box" placeholder="Search disease or plant..."
+               oninput="filterTable(this.value)"/>
+        <select id="filter-sev" class="lang-sel" onchange="filterBySev(this.value)">
+          <option value="">All Severities</option>
+          <option value="Mild">Mild</option>
+          <option value="Moderate">Moderate</option>
+          <option value="Severe">Severe</option>
+        </select>
+      </div>
+    </div>
+
+    {% if history %}
+    <div class="table-wrap">
+      <table class="hist-table" id="hist-table">
+        <thead>
+          <tr>
+            <th data-i18n="th_date">Date & Time</th>
+            <th data-i18n="th_plant">Plant</th>
+            <th data-i18n="th_disease">Disease</th>
+            <th data-i18n="th_severity">Severity</th>
+            <th data-i18n="th_infected">Infected %</th>
+            <th data-i18n="th_conf">Confidence</th>
+            <th data-i18n="th_impact">Health Impact</th>
+            <th data-i18n="th_actions">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in history %}
+          <tr class="hist-row" data-disease="{{ r.disease }}" data-plant="{{ r.plant_type }}" data-sev="{{ r.severity }}">
+            <td class="td-date">{{ r.timestamp }}</td>
+            <td><span class="plant-badge">{{ r.plant_type }}</span></td>
+            <td class="td-disease">{{ r.disease }}</td>
+            <td>
+              <span class="sev-pill sev-{{ r.severity|lower }}">{{ r.severity }}</span>
+            </td>
+            <td>
+              <div class="pct-bar-wrap">
+                <div class="pct-bar" style="width:{{ [r.infection_pct, 100]|min }}%"></div>
+                <span>{{ r.infection_pct }}%</span>
+              </div>
+            </td>
+            <td>{{ r.confidence_pct }}%</td>
+            <td>{{ r.health_impact }}</td>
+            <td class="td-actions">
+              <a href="/report/{{ r.id }}" class="act-btn pdf" title="Download PDF">📄</a>
+              <button class="act-btn del" title="Delete" onclick="deleteRecord({{ r.id }}, this)">🗑️</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty-hist">
+      <p>🌱 No detections yet. <a href="/detect">Scan your first leaf!</a></p>
+    </div>
+    {% endif %}
+  </div>
+
+</main>
+
+<footer class="footer"><p>🌿 LEAF SPOT DETECTION</p></footer>
+
+<script>
+// ══════════════════════════════════════════════════════════════
+// CHART.JS SETUP
+// ══════════════════════════════════════════════════════════════
+const diseaseCounts  = {{ disease_counts|safe }};
+const severityCounts = {{ severity_counts|safe }};
+const monthlyData    = {{ monthly|safe }};
+
+const CHART_COLORS = [
+  '#22c55e','#f59e0b','#ef4444','#f97316','#dc2626','#3b82f6','#8b5cf6'
+];
+
+// Disease doughnut
+new Chart(document.getElementById('diseaseChart'), {
+  type: 'doughnut',
+  data: {
+    labels: Object.keys(diseaseCounts),
+    datasets: [{
+      data: Object.values(diseaseCounts),
+      backgroundColor: CHART_COLORS,
+      borderWidth: 2,
+      borderColor: '#0f2318'
+    }]
+  },
+  options: {
+    plugins: {
+      legend: { position: 'bottom', labels: { color: '#c8e6c9', font: { family: 'Outfit' } } }
+    },
+    cutout: '65%'
+  }
+});
+
+// Severity bar
+new Chart(document.getElementById('severityChart'), {
+  type: 'bar',
+  data: {
+    labels: Object.keys(severityCounts),
+    datasets: [{
+      label: 'Cases',
+      data: Object.values(severityCounts),
+      backgroundColor: ['#22c55e','#f59e0b','#ef4444'],
+      borderRadius: 8,
+      borderSkipped: false
+    }]
+  },
+  options: {
+    plugins: { legend: { display: false } },
+    scales: {
+      y: { ticks: { color: '#86efac' }, grid: { color: '#1e3a2a' } },
+      x: { ticks: { color: '#86efac' }, grid: { display: false } }
+    }
+  }
+});
+
+// Monthly line
+const months = Object.keys(monthlyData).sort();
+new Chart(document.getElementById('monthlyChart'), {
+  type: 'line',
+  data: {
+    labels: months,
+    datasets: [{
+      label: 'Scans',
+      data: months.map(m => monthlyData[m]),
+      borderColor: '#22c55e',
+      backgroundColor: 'rgba(34,197,94,.15)',
+      pointBackgroundColor: '#22c55e',
+      tension: 0.4,
+      fill: true
+    }]
+  },
+  options: {
+    plugins: { legend: { display: false } },
+    scales: {
+      y: { ticks: { color: '#86efac' }, grid: { color: '#1e3a2a' }, beginAtZero: true },
+      x: { ticks: { color: '#86efac' }, grid: { display: false } }
+    }
+  }
+});
+
+// ── Table filtering ────────────────────────────────────────────
+function filterTable(q) {
+  const ql = q.toLowerCase();
+  document.querySelectorAll('.hist-row').forEach(row => {
+    const match = row.dataset.disease.toLowerCase().includes(ql)
+               || row.dataset.plant.toLowerCase().includes(ql);
+    row.style.display = match ? '' : 'none';
+  });
+}
+
+function filterBySev(sev) {
+  document.querySelectorAll('.hist-row').forEach(row => {
+    row.style.display = (!sev || row.dataset.sev === sev) ? '' : 'none';
+  });
+}
+
+// ── Delete ─────────────────────────────────────────────────────
+async function deleteRecord(id, btn) {
+  if (!confirm('Delete this detection record?')) return;
+  const row = btn.closest('tr');
+  const res = await fetch('/delete/' + id, { method: 'DELETE' });
+  const d   = await res.json();
+  if (d.success) {
+    row.style.transition = 'opacity .4s';
+    row.style.opacity = '0';
+    setTimeout(() => row.remove(), 400);
+  } else {
+    alert('Delete failed: ' + d.error);
+  }
+}
+</script>
+
+<script src="{{ url_for('static', filename='js/i18n.js') }}"></script>
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>
