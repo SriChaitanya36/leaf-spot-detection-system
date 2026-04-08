@@ -1,18 +1,13 @@
-# SmartLeaf AI — Requirements
-flask==3.0.3
-flask-cors==4.0.1
+streamlit==1.35.0
 numpy==1.26.4
+pillow==10.3.0
 opencv-python-headless==4.10.0.82
-Pillow==10.3.0
-requests==2.32.3
-python-dotenv==1.0.1
+matplotlib==3.8.4
+seaborn==0.13.2
+scikit-learn==1.5.0
 
-# Deep learning (install based on your hardware)
-tensorflow==2.16.1
-# tensorflow-cpu==2.16.1  # lighter CPU-only alternative
+# Use CPU version only
+tensorflow-cpu==2.16.1
 
-# PDF generation
+# Optional (if using PDF)
 fpdf2==2.7.9
-
-# Production server
-gunicorn==22.0.0
